@@ -1,0 +1,945 @@
+# Module I: Craftsmanship Defined
+## Lab 1 -- Comparing Two Implementations for Cognitive Load
+
+---
+
+## Overview
+
+In this lab you compare two implementations of the same order pricing feature. Both pass the same test suite, so their behavior is identical. They differ only in structure.
+
+You first read each implementation cold and answer questions about what it does. Then you measure both, with a static analysis tool and with a manual inventory of what a reader has to hold in mind. Next you make the same change request in both and record what the change cost. You finish by separating the essential complexity of the feature from the accidental complexity of each implementation, and by classifying the weaker one as technical debt.
+
+The purpose is to turn the ideas from Module I into evidence you produced yourself. Cognitive load, essential versus accidental complexity, and the two values of software are easy to agree with in the abstract. This lab makes them countable.
+
+By the end of this lab you will be able to:
+
+- Describe cognitive load in concrete, countable terms.
+- Distinguish essential complexity (the business rules) from accidental complexity (how the code expresses them).
+- Explain the two values of software, behavior and structure, using a change you made yourself.
+- Use a shared test suite as a behavior contract so that structural comparisons are fair.
+- Classify technical debt using Fowler's quadrant.
+
+You record your observations in a worksheet, `ASSESSMENT.md`. Bring it to the class discussion at the end of the lab.
+
+---
+
+## Before You Start
+
+Open a PowerShell window and confirm the tools.
+
+| Tool | Check | Expected |
+|---|---|---|
+| Java 25 JDK | `java -version` | Version 25 |
+| Maven | `mvn -v` | Apache Maven 3.9.x, running on Java 25 |
+| Git | `git --version` | Any recent version |
+| IDE | Open IntelliJ IDEA or VS Code | VS Code needs the Extension Pack for Java |
+
+```powershell
+java -version
+mvn -v
+git --version
+```
+
+Git needs a name and email before you can commit. Check them:
+
+```powershell
+git config --global user.name
+git config --global user.email
+```
+
+If either prints nothing, set it:
+
+```powershell
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+You also need a timer for Exercises 1 and 3. The clock on your phone is fine.
+
+---
+
+## Lab Project Setup
+
+The lab project lives in:
+
+```text
+C:\labs\lab1\order-pricing
+```
+
+If your instructor has already placed the starter project there, open it in your IDE and go to **Check the starter build** below. Otherwise, create it from the files in this section. The same files are in `Lab 1 Starter Code.md`.
+
+### Create the folders
+
+```powershell
+$root = "C:\labs\lab1\order-pricing"
+New-Item -ItemType Directory -Force -Path "$root\src\main\java\com\example\orders\a" | Out-Null
+New-Item -ItemType Directory -Force -Path "$root\src\main\java\com\example\orders\b" | Out-Null
+New-Item -ItemType Directory -Force -Path "$root\src\test\java\com\example\orders" | Out-Null
+cd $root
+```
+
+### The files
+
+| File | Purpose |
+|---|---|
+| `pom.xml` | Java 25, JUnit 6, and the PMD plugin used in Exercise 2 |
+| `cognitive-load-rules.xml` | PMD rules that report complexity metrics for every method |
+| `ASSESSMENT.md` | Your worksheet for the lab |
+| `src/main/java/com/example/orders/*.java` | The shared model: an order, its lines, the result and the `OrderPricer` interface |
+| `src/main/java/com/example/orders/a/OrderPricerA.java` | Implementation A |
+| `src/main/java/com/example/orders/b/OrderPricerB.java` | Implementation B |
+| `src/test/java/com/example/orders/*.java` | One contract test suite, run against both implementations |
+
+Create each file with the content below.
+
+> **Note:** Paste the test files, but do not study them yet. They contain the answers to the questions in Exercise 1.
+
+`pom.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>order-pricing</artifactId>
+    <version>1.0.0</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>6.0.0</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.0</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.3</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-pmd-plugin</artifactId>
+                <version>3.26.0</version>
+                <configuration>
+                    <rulesets>
+                        <ruleset>cognitive-load-rules.xml</ruleset>
+                    </rulesets>
+                    <printFailingErrors>true</printFailingErrors>
+                    <failOnViolation>false</failOnViolation>
+                    <linkXRef>false</linkXRef>
+                    <!-- The code uses only Java 21 syntax. Parsing as 21 works with any PMD 7 release. -->
+                    <targetJdk>21</targetJdk>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+```
+
+`cognitive-load-rules.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Cognitive load metrics"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+
+    <description>
+        Reports complexity metrics for every method. The report levels are set to 1
+        so that PMD lists every method, not only the ones above a limit.
+    </description>
+
+    <rule ref="category/java/design.xml/CognitiveComplexity">
+        <properties>
+            <property name="reportLevel" value="1"/>
+        </properties>
+    </rule>
+
+    <rule ref="category/java/design.xml/CyclomaticComplexity">
+        <properties>
+            <property name="methodReportLevel" value="1"/>
+            <property name="classReportLevel" value="999"/>
+        </properties>
+    </rule>
+</ruleset>
+```
+
+`ASSESSMENT.md`:
+
+```markdown
+# Lab 1 Assessment Worksheet
+
+## Exercise 1 -- First read
+
+| Measure | Implementation A | Implementation B |
+|---|---|---|
+| Minutes to answer the three questions | | |
+| Answers correct (out of 3) | | |
+| Confidence in your answers (1 = guessing, 5 = certain) | | |
+| Most facts you had to hold in your head at once | | |
+
+## Exercise 2 -- Measurements
+
+| Measure | Implementation A | Implementation B |
+|---|---|---|
+| Highest cognitive complexity of any method (PMD) | | |
+| Sum of cognitive complexity over all methods (PMD) | | |
+| Names you had to decode | | |
+| Unnamed literals with business meaning | | |
+| Local variables that are reassigned | | |
+| Facts you need that are not visible in the code | | |
+| Comments that are wrong or misleading | | |
+
+## Exercise 3 -- Change request
+
+| Measure | Implementation A | Implementation B |
+|---|---|---|
+| Minutes to make all tests pass | | |
+| Places in the code you had to change | | |
+| How you found each place (compiler, test failure, reading) | | |
+| Test runs needed to reach green | | |
+| Was the code easier or harder to read after your change? | | |
+
+## Exercise 4 -- Conclusions
+
+Accidental complexity in A (list):
+
+Technical debt quadrant for A, and why:
+
+Which implementation would you rather maintain, and what is your main evidence?
+```
+
+`src/main/java/com/example/orders/CustomerTier.java`:
+
+```java
+package com.example.orders;
+
+public enum CustomerTier { STANDARD, SILVER, GOLD }
+```
+
+`src/main/java/com/example/orders/ShippingMethod.java`:
+
+```java
+package com.example.orders;
+
+public enum ShippingMethod { STANDARD, EXPRESS }
+```
+
+`src/main/java/com/example/orders/OrderLine.java`:
+
+```java
+package com.example.orders;
+
+/** One line of an order. Prices are in cents. */
+public record OrderLine(String sku, long unitPriceCents, int quantity) {
+}
+```
+
+`src/main/java/com/example/orders/Order.java`:
+
+```java
+package com.example.orders;
+
+import java.util.List;
+
+/** An order to be priced. promoCode may be null. */
+public record Order(List<OrderLine> lines, CustomerTier tier, ShippingMethod shipping, String promoCode) {
+}
+```
+
+`src/main/java/com/example/orders/PriceBreakdown.java`:
+
+```java
+package com.example.orders;
+
+/** The result of pricing an order. All amounts are in cents. */
+public record PriceBreakdown(long subtotalCents, long discountCents, long shippingCents,
+                             long taxCents, long totalCents) {
+}
+```
+
+`src/main/java/com/example/orders/OrderPricer.java`:
+
+```java
+package com.example.orders;
+
+public interface OrderPricer {
+
+    PriceBreakdown price(Order order);
+}
+```
+
+`src/main/java/com/example/orders/a/OrderPricerA.java`:
+
+```java
+package com.example.orders.a;
+
+import com.example.orders.Order;
+import com.example.orders.OrderLine;
+import com.example.orders.OrderPricer;
+import com.example.orders.PriceBreakdown;
+import com.example.orders.ShippingMethod;
+
+public class OrderPricerA implements OrderPricer {
+
+    private static final int[] PCT = {0, 5, 10};
+
+    @Override
+    public PriceBreakdown price(Order o) {
+        long st = 0;
+        if (o.lines().isEmpty()) {
+            return new PriceBreakdown(0, 0, 0, 0, 0);
+        }
+        for (OrderLine l : o.lines()) {
+            if (l.quantity() <= 0) {
+                throw new IllegalArgumentException("bad qty " + l.sku());
+            }
+            st += l.unitPriceCents() * l.quantity();
+        }
+        int t = o.tier().ordinal();
+        long d = (st * PCT[t] + 50) / 100;
+        boolean p = false;
+        if (o.promoCode() != null && o.promoCode().equalsIgnoreCase("SAVE10") && st >= 5000) {
+            if (1000 > d) {
+                d = 1000;
+                p = true;
+            }
+        }
+        long amt = st - d;
+        long sh;
+        // gold gets free shipping
+        if (o.shipping() == ShippingMethod.EXPRESS && t != 2) {
+            sh = 1999;
+        } else {
+            if (amt >= 10000) {
+                sh = 0;
+            } else {
+                sh = 799;
+            }
+        }
+        long tx = (amt * 8 + 50) / 100;
+        amt = amt + sh + tx;
+        return new PriceBreakdown(st, d, sh, tx, amt);
+    }
+}
+```
+
+`src/main/java/com/example/orders/b/OrderPricerB.java`:
+
+```java
+package com.example.orders.b;
+
+import java.util.List;
+
+import com.example.orders.CustomerTier;
+import com.example.orders.Order;
+import com.example.orders.OrderLine;
+import com.example.orders.OrderPricer;
+import com.example.orders.PriceBreakdown;
+import com.example.orders.ShippingMethod;
+
+/**
+ * Prices an order. Amounts are in cents. Percentages round half up to the nearest cent.
+ * Discounts never stack: the customer gets the larger of the tier discount and the promo discount.
+ */
+public class OrderPricerB implements OrderPricer {
+
+    private static final long SAVE10_AMOUNT = 10_00;
+    private static final long SAVE10_MINIMUM_SUBTOTAL = 50_00;
+    private static final long STANDARD_SHIPPING = 7_99;
+    private static final long EXPRESS_SHIPPING = 19_99;
+    private static final long FREE_SHIPPING_THRESHOLD = 100_00;
+    private static final int TAX_PERCENT = 8;
+
+    @Override
+    public PriceBreakdown price(Order order) {
+        if (order.lines().isEmpty()) {
+            return new PriceBreakdown(0, 0, 0, 0, 0);
+        }
+        long subtotal = subtotal(order.lines());
+        long discount = Math.max(tierDiscount(order.tier(), subtotal), promoDiscount(order.promoCode(), subtotal));
+        long discountedSubtotal = subtotal - discount;
+        long shipping = shipping(order.shipping(), order.tier(), discountedSubtotal);
+        long tax = percentOf(discountedSubtotal, TAX_PERCENT);
+        return new PriceBreakdown(subtotal, discount, shipping, tax, discountedSubtotal + shipping + tax);
+    }
+
+    private static long subtotal(List<OrderLine> lines) {
+        long subtotal = 0;
+        for (OrderLine line : lines) {
+            if (line.quantity() <= 0) {
+                throw new IllegalArgumentException("Quantity must be positive for SKU " + line.sku());
+            }
+            subtotal += line.unitPriceCents() * line.quantity();
+        }
+        return subtotal;
+    }
+
+    private static long tierDiscount(CustomerTier tier, long subtotal) {
+        int percent = switch (tier) {
+            case STANDARD -> 0;
+            case SILVER -> 5;
+            case GOLD -> 10;
+        };
+        return percentOf(subtotal, percent);
+    }
+
+    private static long promoDiscount(String promoCode, long subtotal) {
+        boolean save10Applies = "SAVE10".equalsIgnoreCase(promoCode) && subtotal >= SAVE10_MINIMUM_SUBTOTAL;
+        return save10Applies ? SAVE10_AMOUNT : 0;
+    }
+
+    private static long shipping(ShippingMethod requested, CustomerTier tier, long discountedSubtotal) {
+        ShippingMethod charged = requested == ShippingMethod.EXPRESS && expressAtStandardPrice(tier)
+                ? ShippingMethod.STANDARD
+                : requested;
+        return switch (charged) {
+            case EXPRESS -> EXPRESS_SHIPPING;
+            case STANDARD -> discountedSubtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING;
+        };
+    }
+
+    private static boolean expressAtStandardPrice(CustomerTier tier) {
+        return switch (tier) {
+            case STANDARD, SILVER -> false;
+            case GOLD -> true;
+        };
+    }
+
+    private static long percentOf(long cents, int percent) {
+        return (cents * percent + 50) / 100;
+    }
+}
+```
+
+`src/test/java/com/example/orders/OrderPricerContractTest.java`:
+
+```java
+package com.example.orders;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * The pricing rules, written once and run against both implementations.
+ * Expected values are PriceBreakdown(subtotal, discount, shipping, tax, total) in cents.
+ */
+abstract class OrderPricerContractTest {
+
+    protected abstract OrderPricer pricer();
+
+    @Test
+    void emptyOrderCostsNothing() {
+        assertEquals(new PriceBreakdown(0, 0, 0, 0, 0),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, null));
+    }
+
+    @Test
+    void addsUpMultipleLines() {
+        assertEquals(new PriceBreakdown(1975, 0, 799, 158, 2932),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, null, line(250, 3), line(1225, 1)));
+    }
+
+    @Test
+    void standardCustomerPaysShippingAndTax() {
+        assertEquals(new PriceBreakdown(2000, 0, 799, 160, 2959),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, null, line(2000, 1)));
+    }
+
+    @Test
+    void silverGetsFivePercentOff() {
+        assertEquals(new PriceBreakdown(6000, 300, 799, 456, 6955),
+                price(CustomerTier.SILVER, ShippingMethod.STANDARD, null, line(3000, 2)));
+    }
+
+    @Test
+    void goldGetsTenPercentOffRoundedHalfUp() {
+        assertEquals(new PriceBreakdown(4555, 456, 799, 328, 5226),
+                price(CustomerTier.GOLD, ShippingMethod.STANDARD, null, line(4555, 1)));
+    }
+
+    @Test
+    void save10TakesTenDollarsOffAtFiftyDollars() {
+        assertEquals(new PriceBreakdown(5000, 1000, 799, 320, 5119),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, "SAVE10", line(5000, 1)));
+    }
+
+    @Test
+    void save10IsIgnoredBelowFiftyDollars() {
+        assertEquals(new PriceBreakdown(4999, 0, 799, 400, 6198),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, "SAVE10", line(4999, 1)));
+    }
+
+    @Test
+    void promoCodeIsCaseInsensitive() {
+        assertEquals(new PriceBreakdown(5000, 1000, 799, 320, 5119),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, "save10", line(5000, 1)));
+    }
+
+    @Test
+    void largerTierDiscountWinsOverPromo() {
+        assertEquals(new PriceBreakdown(15000, 1500, 0, 1080, 14580),
+                price(CustomerTier.GOLD, ShippingMethod.STANDARD, "SAVE10", line(15000, 1)));
+    }
+
+    @Test
+    void largerPromoDiscountWinsOverTier() {
+        assertEquals(new PriceBreakdown(6000, 1000, 799, 400, 6199),
+                price(CustomerTier.SILVER, ShippingMethod.STANDARD, "SAVE10", line(3000, 2)));
+    }
+
+    @Test
+    void standardShippingIsFreeAtOneHundredDollars() {
+        assertEquals(new PriceBreakdown(10000, 0, 0, 800, 10800),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, null, line(10000, 1)));
+    }
+
+    @Test
+    void freeShippingThresholdAppliesAfterDiscount() {
+        assertEquals(new PriceBreakdown(10500, 1000, 799, 760, 11059),
+                price(CustomerTier.STANDARD, ShippingMethod.STANDARD, "SAVE10", line(10500, 1)));
+    }
+
+    @Test
+    void expressIsNeverFreeForStandardCustomers() {
+        assertEquals(new PriceBreakdown(15000, 0, 1999, 1200, 18199),
+                price(CustomerTier.STANDARD, ShippingMethod.EXPRESS, null, line(15000, 1)));
+    }
+
+    @Test
+    void goldPaysStandardShippingPriceForExpress() {
+        assertEquals(new PriceBreakdown(4000, 400, 799, 288, 4687),
+                price(CustomerTier.GOLD, ShippingMethod.EXPRESS, null, line(4000, 1)));
+    }
+
+    @Test
+    void goldExpressIsFreeOverOneHundredDollars() {
+        assertEquals(new PriceBreakdown(12000, 1200, 0, 864, 11664),
+                price(CustomerTier.GOLD, ShippingMethod.EXPRESS, null, line(12000, 1)));
+    }
+
+    @Test
+    void rejectsNonPositiveQuantity() {
+        assertThrows(IllegalArgumentException.class,
+                () -> price(CustomerTier.STANDARD, ShippingMethod.STANDARD, null, line(1000, 0)));
+    }
+
+    protected PriceBreakdown price(CustomerTier tier, ShippingMethod shipping, String promoCode,
+                                   OrderLine... lines) {
+        return pricer().price(new Order(List.of(lines), tier, shipping, promoCode));
+    }
+
+    protected static OrderLine line(long unitPriceCents, int quantity) {
+        return new OrderLine("SKU-" + unitPriceCents, unitPriceCents, quantity);
+    }
+}
+```
+
+`src/test/java/com/example/orders/OrderPricerATest.java`:
+
+```java
+package com.example.orders;
+
+import com.example.orders.a.OrderPricerA;
+
+class OrderPricerATest extends OrderPricerContractTest {
+
+    @Override
+    protected OrderPricer pricer() {
+        return new OrderPricerA();
+    }
+}
+```
+
+`src/test/java/com/example/orders/OrderPricerBTest.java`:
+
+```java
+package com.example.orders;
+
+import com.example.orders.b.OrderPricerB;
+
+class OrderPricerBTest extends OrderPricerContractTest {
+
+    @Override
+    protected OrderPricer pricer() {
+        return new OrderPricerB();
+    }
+}
+```
+
+### Check the starter build
+
+From the project folder (the folder that contains `pom.xml`), run the tests:
+
+```powershell
+mvn test
+```
+
+The first run downloads dependencies and takes a minute. The end of the output should show:
+
+```text
+Tests run: 32, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+```
+
+The 16 tests in `OrderPricerContractTest` run once for each implementation. This is the most important fact about the setup: **A and B have the same behavior**, as far as the tests can tell. Any difference you find in this lab is a difference in structure. That is the distinction Module I draws between the two values of software: behavior is what the code does today, and structure is how easily it can change.
+
+Put the project under version control so that you can measure your changes in Exercise 3:
+
+```powershell
+git init
+git add -A
+git commit -m "Starter project"
+```
+
+---
+
+## Exercise 1 -- First Read
+
+**Estimated time:** 10 minutes
+**Topics covered:** cognitive load, recognizing well-crafted code
+
+### Context
+
+Ousterhout describes cognitive load as how much a developer needs to know in order to complete a task. The most direct way to measure it is to attempt a task and notice what you had to hold in your head to do it. In this exercise the task is answering questions about what the code does.
+
+Rules for this exercise:
+
+- Read only the implementation named in the task. Do not open the tests.
+- Do not run the code or use a debugger. Work it out by reading.
+- Set a timer for 4 minutes per implementation. Stop when it runs out, even if you are not finished.
+- Amounts are in cents. `5000` means $50.00.
+
+Write your answers on paper or in a scratch file, then record the measurements in the Exercise 1 table of `ASSESSMENT.md`.
+
+### Task 1.1 -- Read Implementation A
+
+Open `OrderPricerA.java`. Start the timer and answer:
+
+1. A SILVER customer orders 2 items at $35.00 each, enters the promo code `SAVE10` and chooses EXPRESS shipping. What is the shipping charge, and what is the total?
+2. What is the variable `p` for?
+3. Can a GOLD customer ever get EXPRESS shipping for free? If so, under what condition?
+
+### Task 1.2 -- Read Implementation B
+
+Open `OrderPricerB.java`. Reset the timer and answer:
+
+1. A GOLD customer orders 3 items at $30.00 each, enters `SAVE10` and chooses EXPRESS shipping. What is the discount, the shipping charge and the total?
+2. A STANDARD customer orders 1 item at $104.00, enters `SAVE10` and chooses STANDARD shipping. What is the shipping charge?
+3. Can a SILVER customer ever get EXPRESS shipping for free?
+
+### Task 1.3 -- Check your answers
+
+The answers, with the reasoning, are in `Lab 1 Solution.md` under **Exercise 1**. Check them and complete the Exercise 1 table in `ASSESSMENT.md`.
+
+For the row "most facts you had to hold in your head at once", count the facts you were juggling at the hardest moment of each read. For example: "`t` is the tier's position in the enum, and `2` means GOLD, and `amt` is currently the discounted subtotal."
+
+> **Note:** You read A before B, so by the time you reached B you already understood the domain. That makes B look easier than it is. Your instructor may ask half the room to read B first so the class can compare.
+
+### Checkpoints
+
+1. Which question about A took you longest, and what specifically slowed you down?
+2. The comment in A says `// gold gets free shipping`. Is it true? How did you decide whether to trust it?
+3. How much of B's apparent ease came from reading it second? How would you design a fairer comparison?
+
+---
+
+## Exercise 2 -- Measuring Cognitive Load
+
+**Estimated time:** 12 minutes
+**Topics covered:** complexity metrics, cognitive load indicators, essential versus accidental complexity
+
+### Context
+
+Your impressions from Exercise 1 are evidence, but weak evidence: they depend on reading order, experience and mood. In this exercise you add two stronger kinds of evidence. A static analysis tool computes standard complexity metrics. A manual inventory counts the things a reader must decode or remember, which tools do not see.
+
+Two metrics are reported:
+
+- **Cyclomatic complexity** (McCabe) counts the independent paths through a method. It approximates how many test cases a method needs.
+- **Cognitive complexity** (SonarSource) counts breaks in the linear flow of the code (branches, loops, boolean operator sequences) and adds a penalty for nesting. It approximates how hard a method is to read.
+
+### Task 2.1 -- Run the metrics
+
+```powershell
+mvn compile pmd:check
+```
+
+`pmd:check` prints one line per method per rule, each starting with `PMD Failure`. The word "failure" only means the method is above the reporting threshold, which `cognitive-load-rules.xml` sets to 1 so that every method is listed. The build still succeeds.
+
+Find the `CognitiveComplexity` lines. Each one names a method and gives its score. If the console output is hard to read, open `target/pmd.xml` instead.
+
+In the Exercise 2 table of `ASSESSMENT.md`, record for each implementation:
+
+- The highest cognitive complexity of any single method.
+- The sum of cognitive complexity over all methods. A method that PMD does not list scores 0.
+
+### Task 2.2 -- Take a manual inventory
+
+Go through each implementation and count the items below. Record the counts in `ASSESSMENT.md`.
+
+| Indicator | What to count | Why it adds load |
+|---|---|---|
+| Names you had to decode | Identifiers whose meaning you had to work out from how they are used | Every decoded name is a fact the reader carries |
+| Unnamed literals with business meaning | Numbers or strings that encode a rule, with no name saying which rule | The reader must reverse-engineer the rule from the arithmetic |
+| Reassigned local variables | Locals that get a new value after their first assignment | The reader must track which value a variable holds at each line |
+| Facts not visible in the code | Things you must know from somewhere else to read the code correctly | These are what Ousterhout calls unknown unknowns |
+| Wrong or misleading comments | Comments that disagree with the code | A wrong comment costs more than no comment |
+
+### Task 2.3 -- Compare with the rules
+
+Now read the business rules that both implementations implement. These are the essential complexity of the feature: any correct implementation must express all of them.
+
+1. The subtotal is the sum of unit price times quantity. Every quantity must be positive.
+2. An order with no lines costs nothing.
+3. Tier discount: STANDARD 0%, SILVER 5%, GOLD 10% of the subtotal.
+4. Promo code `SAVE10`, in any letter case, takes $10.00 off when the subtotal is at least $50.00.
+5. Discounts never stack. The customer gets the larger of the tier discount and the promo discount.
+6. STANDARD shipping costs $7.99 and is free when the discounted subtotal is at least $100.00.
+7. EXPRESS shipping costs $19.99. GOLD customers pay the STANDARD shipping price for EXPRESS.
+8. Tax is 8% of the discounted subtotal. Shipping is not taxed.
+9. Percentages round half up to the nearest cent. The total is the discounted subtotal plus shipping plus tax.
+
+Compare the sums you recorded in Task 2.1. Both implementations make the same decisions, because the rules require them. If B's sum is close to A's, B has not removed complexity. It has divided the same decisions into named pieces, each of which you can understand without holding the others in your head. Cognitive load depends on how much you must hold at once, not on the total amount there is to know.
+
+### Checkpoints
+
+1. Compare the sums of cognitive complexity for A and B. If they are close, why does B still feel easier to read?
+2. Which of your manual counts in Task 2.2 can PMD not detect at all?
+3. B has seven methods and A has one. *Clean Code* favors small methods; *A Philosophy of Software Design* warns against shallow methods whose interface is as complex as their body. Which of B's methods are deep, which are shallow, and would you inline any of them?
+
+---
+
+## Exercise 3 -- The Change Request
+
+**Estimated time:** 20 minutes
+**Topics covered:** the two values of software, change amplification, unknown unknowns
+
+### Context
+
+Exercises 1 and 2 measured the cost of reading the code. This exercise measures the cost of changing it, which is where the structural value of software is paid or lost. You make the same change in both implementations and record what it took.
+
+The change request:
+
+> Add a PLATINUM customer tier.
+> - PLATINUM customers get a 15% discount. As before, discounts never stack.
+> - STANDARD shipping is always free for PLATINUM customers, whatever the order amount.
+> - Like GOLD customers, PLATINUM customers pay the STANDARD shipping price for EXPRESS. For PLATINUM, that means EXPRESS is free too.
+
+### Task 3.1 -- Add the tier and its tests
+
+Add `PLATINUM` to the end of `CustomerTier`:
+
+```java
+package com.example.orders;
+
+public enum CustomerTier { STANDARD, SILVER, GOLD, PLATINUM }
+```
+
+Add these four tests to `OrderPricerContractTest`, directly above the `price` helper method:
+
+```java
+    @Test
+    void platinumGetsFifteenPercentOff() {
+        assertEquals(new PriceBreakdown(4000, 600, 0, 272, 3672),
+                price(CustomerTier.PLATINUM, ShippingMethod.STANDARD, null, line(4000, 1)));
+    }
+
+    @Test
+    void platinumStandardShippingIsAlwaysFree() {
+        assertEquals(new PriceBreakdown(2000, 300, 0, 136, 1836),
+                price(CustomerTier.PLATINUM, ShippingMethod.STANDARD, null, line(2000, 1)));
+    }
+
+    @Test
+    void platinumPaysStandardShippingPriceForExpress() {
+        assertEquals(new PriceBreakdown(4000, 600, 0, 272, 3672),
+                price(CustomerTier.PLATINUM, ShippingMethod.EXPRESS, null, line(4000, 1)));
+    }
+
+    @Test
+    void largerPromoDiscountWinsOverPlatinum() {
+        assertEquals(new PriceBreakdown(6000, 1000, 0, 400, 5400),
+                price(CustomerTier.PLATINUM, ShippingMethod.STANDARD, "SAVE10", line(6000, 1)));
+    }
+```
+
+Compile:
+
+```powershell
+mvn compile
+```
+
+The build fails with two errors, both in `OrderPricerB`:
+
+```text
+OrderPricerB.java:[50,23] the switch expression does not cover all possible input values
+OrderPricerB.java:[74,16] the switch expression does not cover all possible input values
+```
+
+There are no errors in `OrderPricerA`. B uses switch expressions over the enum with no `default` branch, so the compiler requires every constant to be handled and points to each place a new tier needs a decision. A compiles cleanly. Keep that in mind for Task 3.3.
+
+Commit the shared change, so that the next two commits each contain the change to one implementation only:
+
+```powershell
+git add -A
+git commit -m "Add PLATINUM tier and its tests"
+```
+
+### Task 3.2 -- Change Implementation B
+
+Start the timer. Make B handle PLATINUM:
+
+- Fix the two compiler errors.
+- Add the third rule, always-free STANDARD shipping. The compiler cannot point you to this one, because it is a new rule, not a new case of an existing one. Write it so that the compiler will flag it when the next tier is added.
+
+Run only B's tests:
+
+```powershell
+mvn test -Dtest=OrderPricerBTest
+```
+
+Continue until all 20 tests pass, then stop the timer. Record the time, the number of places you changed, how you found each place, and the number of test runs in the Exercise 3 table of `ASSESSMENT.md`.
+
+See what you changed, then commit:
+
+```powershell
+git diff --stat
+git add -A
+git commit -m "Support PLATINUM in implementation B"
+```
+
+If you get stuck, the finished `OrderPricerB` is in `Lab 1 Solution.md`.
+
+### Task 3.3 -- Change Implementation A
+
+Reset and start the timer. First, run A's tests as they are:
+
+```powershell
+mvn test -Dtest=OrderPricerATest
+```
+
+Read the failures. Then make A handle PLATINUM. Keep the existing style of A: this exercise measures what the change costs in A as written, not what a rewrite would cost. Rerun the tests after each edit, and count the runs.
+
+Continue until all 20 tests pass, then stop the timer and record the same measurements as for B.
+
+```powershell
+git diff --stat
+git add -A
+git commit -m "Support PLATINUM in implementation A"
+```
+
+### Task 3.4 -- Confirm and compare
+
+Run the whole suite:
+
+```powershell
+mvn test
+```
+
+All 40 tests pass. Compare your two rows in the Exercise 3 table.
+
+### What happened in A
+
+Read this after you finish Task 3.3.
+
+- **The crash.** `PCT[t]` indexes an array with the enum's position. Adding a fourth constant made the index 3, past the end of the array. Nothing in `CustomerTier` tells you that another class depends on the order of its constants.
+- **The hidden express rule.** `t != 2` means "not GOLD". It does not mention GOLD, and the comment above it describes a different rule. Extending the array fixes the crash, but PLATINUM customers are then still charged $19.99 for EXPRESS. Only a failing test reveals this.
+- **The new shipping rule** has no obvious home in A. It ends up as another literal comparison, such as `|| t == 3`.
+
+These are the symptoms of complexity that Ousterhout names: *change amplification* (one conceptual change requires edits in several places), *cognitive load*, and *unknown unknowns* (it is not obvious what must change). In B, the compiler found two of the three places for you. In A, the tests found them, and only because the tests existed.
+
+### Checkpoints
+
+1. Suppose A had no tests. Which PLATINUM rules would have been wrong in production, and who would have found out first?
+2. `git diff --stat` probably shows more lines changed in B than in A. Does that mean the change cost more in B? What is a better measure of change cost?
+3. Is A easier or harder to read after your change than before? What does that say about what happens to structure when only behavior is valued?
+
+---
+
+## Exercise 4 -- Essential Complexity, Accidental Complexity and Debt
+
+**Estimated time:** 8 minutes
+**Topics covered:** essential and accidental complexity (Brooks), Fowler's technical debt quadrant, the economics of craftsmanship
+
+### Context
+
+Brooks separates the complexity that is inherent in the problem (essential) from the complexity we add in how we solve it (accidental). The nine rules in Task 2.3 are the essential complexity of order pricing. Everything else in the code is accidental. It may still be necessary, but it is a choice.
+
+### Task 4.1 -- Separate essential from accidental in A
+
+Go through `OrderPricerA` line by line. For each line or group of lines, note the rule number it implements, or "accidental" if it serves no rule. List the accidental items in the Exercise 4 section of `ASSESSMENT.md`.
+
+### Task 4.2 -- Place A in the technical debt quadrant
+
+Fowler classifies technical debt on two axes:
+
+| | Reckless | Prudent |
+|---|---|---|
+| **Deliberate** | "We don't have time for design." | "We must ship now and deal with the consequences." |
+| **Inadvertent** | "What's layering?" | "Now we know how we should have done it." |
+
+Decide where A belongs and write one or two sentences of justification in `ASSESSMENT.md`. There is no single correct answer. Note what you would need to know about how A was written in order to be sure.
+
+### Task 4.3 -- Write your conclusion
+
+Complete the last line of the worksheet: which implementation would you rather maintain, and what is your main piece of evidence? Use a measurement from this lab, not a general principle.
+
+### Checkpoints
+
+1. Could any correct implementation of the nine rules be much simpler than B? If you wanted the code to be simpler still, what would have to change: the code or the rules?
+2. If A were in a code base you worked on, would you refactor it now, when the next change request arrives, or never? What would justify the cost?
+
+---
+
+## Summary and Reflection
+
+You compared two implementations with identical behavior and measured the difference in their structure.
+
+| Exercise | Topic | Key Insight |
+|---|---|---|
+| 1 -- First read | Cognitive load | You can measure cognitive load by attempting a task and noting what you had to hold in mind. |
+| 2 -- Measurement | Metrics and manual inventory | Good structure divides essential decisions into pieces you can understand one at a time; it does not make the decisions disappear. Several of the costliest problems are invisible to tools. |
+| 3 -- Change request | Two values of software | Structure determines what a change costs and whether the code itself tells you where to make it. |
+| 4 -- Debt | Essential versus accidental complexity | Most of A's difficulty is accidental, so it can be removed without changing a single rule. |
+
+### Final Reflection Questions
+
+1. Your measurements came from one small class. How would the gap between A and B grow in a code base of hundreds of classes written in A's style?
+2. Write a one-sentence definition of well-crafted code that uses only things you measured in this lab.
+
+---
+
+*End of Lab 1*

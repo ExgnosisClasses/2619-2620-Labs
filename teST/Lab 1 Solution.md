@@ -53,7 +53,7 @@ order-pricing/
 - `tx` = (6000 x 8 + 50) / 100 = 480.
 - `amt` is reassigned to 6000 + 1999 + 480 = 8479.
 
-**A2. What is `p` for?** Nothing. It is set to `true` when the promo wins but is never read. It is dead code that every reader has to check before they can ignore it.
+**A2. What is `p` for?** Nothing. It is set to `true` when the promo wins but is never read. It is dead code that every reader has to check before they can ignore it. IntelliJ grays `p` out with the inspection "The value assigned is never used". If you noticed that, a tool answered the question for you. That is one reason a good IDE reduces cognitive load, but only for the problems it can recognize.
 
 **A3. Free EXPRESS for GOLD?** Yes. For GOLD (`t` == 2) the `if` is false, so EXPRESS falls through to the STANDARD shipping logic: free when the discounted subtotal is at least $100.00, otherwise $7.99. The comment `// gold gets free shipping` is wrong. GOLD customers pay the standard price for express, which is free only above the threshold.
 
@@ -113,7 +113,7 @@ Your counts may differ slightly depending on what you count as "decoding". The s
 ### Checkpoint discussion points
 
 1. **Similar sums, different experience.** Cognitive load depends on how much you must hold *at once*, not on the total. B's decisions are each behind a name that says what they decide, so you can read `price` as a summary and look at one detail at a time. In A, every decision sits in the same scope with shared mutable variables, so understanding any line requires the state built up by all the lines before it.
-2. **What PMD cannot see.** Names, the meaning of literals, the dependency on enum order, the unused variable `p` (other PMD rules can catch this one), the change of meaning of `amt`, and the wrong comment. Several of the costliest problems in A are invisible to complexity metrics. Tools support judgment; they do not replace it.
+2. **What PMD cannot see.** Names, the meaning of literals, the dependency on enum order, the unused variable `p` (IntelliJ's inspections and other PMD rules do catch this one), the change of meaning of `amt`, and the wrong comment. Several of the costliest problems in A are invisible to complexity metrics. Tools support judgment; they do not replace it.
 3. **Deep or shallow.** Points to consider:
    - `subtotal`, `tierDiscount`, `promoDiscount` and `shipping` each hide a rule behind a simple interface. They are reasonably deep for their size.
    - `percentOf` is tiny, but it hides the rounding rule and is used twice, which justifies it.

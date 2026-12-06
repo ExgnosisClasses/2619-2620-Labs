@@ -25,14 +25,7 @@ You record your observations in a worksheet, `ASSESSMENT.md`. Bring it to the cl
 
 ## Before You Start
 
-Open a PowerShell window and confirm the tools.
-
-| Tool | Check | Expected |
-|---|---|---|
-| Java 25 JDK | `java -version` | Version 25 |
-| Maven | `mvn -v` | Apache Maven 3.9.x, running on Java 25 |
-| Git | `git --version` | Any recent version |
-| IDE | Open IntelliJ IDEA or VS Code | VS Code needs the Extension Pack for Java |
+Open a PowerShell window and confirm the command-line tools:
 
 ```powershell
 java -version
@@ -40,19 +33,13 @@ mvn -v
 git --version
 ```
 
-Git needs a name and email before you can commit. Check them:
+| Tool | Expected |
+|---|---|
+| Java JDK | Version 25 |
+| Maven | Apache Maven 3.9.x, running on Java 25 |
+| Git | Any recent version |
 
-```powershell
-git config --global user.name
-git config --global user.email
-```
-
-If either prints nothing, set it:
-
-```powershell
-git config --global user.name "Your Name"
-git config --global user.email "you@example.com"
-```
+You also need **IntelliJ IDEA**. Start it now. You do all the work in this lab inside IntelliJ, including running commands in its built-in terminal.
 
 You also need a timer for Exercises 1 and 3. The clock on your phone is fine.
 
@@ -60,41 +47,63 @@ You also need a timer for Exercises 1 and 3. The clock on your phone is fine.
 
 ## Lab Project Setup
 
-The lab project lives in:
+**Estimated time:** 10 minutes
+
+### What you are building
+
+The project has three parts. Knowing them before you start makes the setup steps easier to follow.
 
 ```text
-C:\labs\lab1\order-pricing
+order-pricing/                                  project folder
+  pom.xml                                       build file (provided, Step 2)
+  cognitive-load-rules.xml                      PMD settings for Exercise 2 (Step 3)
+  ASSESSMENT.md                                 your worksheet (Step 3)
+  src/main/java/                                production code
+    com/example/orders/                         PART 1: the shared model (Step 4)
+      CustomerTier.java                           the customer tiers
+      ShippingMethod.java                         the shipping methods
+      OrderLine.java                              one line of an order
+      Order.java                                  the input to pricing
+      PriceBreakdown.java                         the output of pricing
+      OrderPricer.java                            the interface both implementations share
+      a/OrderPricerA.java                       PART 2: implementation A (Step 5)
+      b/OrderPricerB.java                       PART 2: implementation B (Step 5)
+  src/test/java/                                test code
+    com/example/orders/                         PART 3: the tests (Step 6)
+      OrderPricerContractTest.java                the pricing rules as tests, written once
+      OrderPricerATest.java                       runs the rules against A
+      OrderPricerBTest.java                       runs the rules against B
 ```
 
-If your instructor has already placed the starter project there, open it in your IDE and go to **Check the starter build** below. Otherwise, create it from the files in this section. The same files are in `Lab 1 Starter Code.md`.
+- **Part 1, the shared model**, defines what an order looks like and what pricing returns. Both implementations take the same input and produce the same output.
+- **Part 2, the two implementations**, are the code you compare. Each lives in its own package, `a` or `b`, and implements `OrderPricer`.
+- **Part 3, the tests**, state the pricing rules once, in an abstract class. Two small subclasses run those rules against each implementation.
 
-### Create the folders
+If you get stuck at any step, every file is also in `Lab 1 Starter Code.md`.
 
-```powershell
-$root = "C:\labs\lab1\order-pricing"
-New-Item -ItemType Directory -Force -Path "$root\src\main\java\com\example\orders\a" | Out-Null
-New-Item -ItemType Directory -Force -Path "$root\src\main\java\com\example\orders\b" | Out-Null
-New-Item -ItemType Directory -Force -Path "$root\src\test\java\com\example\orders" | Out-Null
-cd $root
-```
+### Step 1 -- Create a Maven project
 
-### The files
+In IntelliJ, choose **File > New > Project**. If the Welcome screen is showing, click **New Project** instead.
 
-| File | Purpose |
+Fill in the New Project dialog:
+
+| Field | Value |
 |---|---|
-| `pom.xml` | Java 25, JUnit 6, and the PMD plugin used in Exercise 2 |
-| `cognitive-load-rules.xml` | PMD rules that report complexity metrics for every method |
-| `ASSESSMENT.md` | Your worksheet for the lab |
-| `src/main/java/com/example/orders/*.java` | The shared model: an order, its lines, the result and the `OrderPricer` interface |
-| `src/main/java/com/example/orders/a/OrderPricerA.java` | Implementation A |
-| `src/main/java/com/example/orders/b/OrderPricerB.java` | Implementation B |
-| `src/test/java/com/example/orders/*.java` | One contract test suite, run against both implementations |
+| Generator (left panel) | **Java** |
+| Name | `order-pricing` |
+| Location | `C:\labs\lab1` |
+| Create Git repository | Leave unchecked. You create the repository at the end of setup. |
+| Build system | **Maven** |
+| JDK | **25**. If it is not listed, choose **Add JDK** and select the JDK 25 folder. |
+| Add sample code | **Uncheck** |
+| Advanced Settings > GroupId | `com.example` |
+| Advanced Settings > ArtifactId | `order-pricing` |
 
-Create each file with the content below.
+Click **Create**. IntelliJ creates the project folder `C:\labs\lab1\order-pricing` with a `pom.xml` and two empty source folders: `src/main/java` for production code and `src/test/java` for tests. Maven compiles each folder separately and only puts test code on the classpath when it runs tests.
 
-> **Note:** Paste the test files, but do not study them yet. They contain the answers to the questions in Exercise 1.
+### Step 2 -- Replace the POM
 
-`pom.xml`:
+Open `pom.xml` in the editor, select all of its content and replace it with the following:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -164,7 +173,17 @@ Create each file with the content below.
 </project>
 ```
 
-`cognitive-load-rules.xml`:
+Load the change: press **Ctrl+Shift+O**, or click the small Maven icon that appears in the top-right corner of the editor. IntelliJ downloads the dependencies.
+
+What the POM provides:
+
+- **Java 25** as the compiler release.
+- **JUnit 6** for the tests. The JUnit BOM in `dependencyManagement` keeps all JUnit artifacts at the same version.
+- **The PMD plugin** with a reference to `cognitive-load-rules.xml`, which you create in the next step. PMD measures code complexity in Exercise 2.
+
+### Step 3 -- Add the files at the project root
+
+In the **Project** tool window (**Alt+1**), right-click the top-level `order-pricing` folder and choose **New > File**. Name it `cognitive-load-rules.xml` and paste in:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -193,7 +212,7 @@ Create each file with the content below.
 </ruleset>
 ```
 
-`ASSESSMENT.md`:
+Create a second file at the same level named `ASSESSMENT.md` and paste in the worksheet below. You fill it in as you work through the exercises.
 
 ```markdown
 # Lab 1 Assessment Worksheet
@@ -238,7 +257,13 @@ Technical debt quadrant for A, and why:
 Which implementation would you rather maintain, and what is your main evidence?
 ```
 
-`src/main/java/com/example/orders/CustomerTier.java`:
+### Step 4 -- Create the shared model
+
+Right-click `src/main/java` and choose **New > Package**. Enter `com.example.orders` and press Enter.
+
+Create the six classes below in that package. The quickest way: copy a class from this page, click the `com.example.orders` package in the Project tool window and press **Ctrl+V**. IntelliJ creates a file named after the class. You can also use **New > Java Class** and paste the code over what IntelliJ generates.
+
+`CustomerTier.java`:
 
 ```java
 package com.example.orders;
@@ -246,7 +271,7 @@ package com.example.orders;
 public enum CustomerTier { STANDARD, SILVER, GOLD }
 ```
 
-`src/main/java/com/example/orders/ShippingMethod.java`:
+`ShippingMethod.java`:
 
 ```java
 package com.example.orders;
@@ -254,7 +279,7 @@ package com.example.orders;
 public enum ShippingMethod { STANDARD, EXPRESS }
 ```
 
-`src/main/java/com/example/orders/OrderLine.java`:
+`OrderLine.java`:
 
 ```java
 package com.example.orders;
@@ -264,7 +289,7 @@ public record OrderLine(String sku, long unitPriceCents, int quantity) {
 }
 ```
 
-`src/main/java/com/example/orders/Order.java`:
+`Order.java`:
 
 ```java
 package com.example.orders;
@@ -276,7 +301,7 @@ public record Order(List<OrderLine> lines, CustomerTier tier, ShippingMethod shi
 }
 ```
 
-`src/main/java/com/example/orders/PriceBreakdown.java`:
+`PriceBreakdown.java`:
 
 ```java
 package com.example.orders;
@@ -287,7 +312,7 @@ public record PriceBreakdown(long subtotalCents, long discountCents, long shippi
 }
 ```
 
-`src/main/java/com/example/orders/OrderPricer.java`:
+`OrderPricer.java`:
 
 ```java
 package com.example.orders;
@@ -298,7 +323,15 @@ public interface OrderPricer {
 }
 ```
 
-`src/main/java/com/example/orders/a/OrderPricerA.java`:
+Amounts are `long` values in cents throughout, so `5000` means $50.00. Using whole cents avoids floating-point rounding errors.
+
+### Step 5 -- Create the two implementations
+
+Right-click the `com.example.orders` package and choose **New > Package**. Enter `com.example.orders.a`. Create a second package named `com.example.orders.b` the same way.
+
+> **Note:** If IntelliJ shows the packages as one line, `com.example.orders`, instead of a tree, that is the **Compact Middle Packages** display option. It does not affect the code.
+
+Paste `OrderPricerA` into package `a`:
 
 ```java
 package com.example.orders.a;
@@ -353,7 +386,7 @@ public class OrderPricerA implements OrderPricer {
 }
 ```
 
-`src/main/java/com/example/orders/b/OrderPricerB.java`:
+Paste `OrderPricerB` into package `b`:
 
 ```java
 package com.example.orders.b;
@@ -441,7 +474,17 @@ public class OrderPricerB implements OrderPricer {
 }
 ```
 
-`src/test/java/com/example/orders/OrderPricerContractTest.java`:
+Read neither class yet. You read them under time pressure in Exercise 1.
+
+### Step 6 -- Create the tests
+
+Right-click `src/test/java` and choose **New > Package**. Enter `com.example.orders`, the same package name as the production code. The tests live in a different folder but the same package. This is the standard Maven layout.
+
+Paste the three test classes into this package.
+
+> **Note:** The contract test contains the answers to the questions in Exercise 1. Paste it, but do not study it yet.
+
+`OrderPricerContractTest.java`:
 
 ```java
 package com.example.orders;
@@ -568,7 +611,7 @@ abstract class OrderPricerContractTest {
 }
 ```
 
-`src/test/java/com/example/orders/OrderPricerATest.java`:
+`OrderPricerATest.java`:
 
 ```java
 package com.example.orders;
@@ -584,7 +627,7 @@ class OrderPricerATest extends OrderPricerContractTest {
 }
 ```
 
-`src/test/java/com/example/orders/OrderPricerBTest.java`:
+`OrderPricerBTest.java`:
 
 ```java
 package com.example.orders;
@@ -600,15 +643,19 @@ class OrderPricerBTest extends OrderPricerContractTest {
 }
 ```
 
-### Check the starter build
+`OrderPricerContractTest` is abstract. Each test calls `pricer()`, and each subclass supplies a different implementation. Every rule is therefore written once and checked against both A and B.
 
-From the project folder (the folder that contains `pom.xml`), run the tests:
+### Step 7 -- Check the build
+
+Compare your Project tool window with the tree in **What you are building**. Check in particular that `OrderPricerA` is in package `a`, `OrderPricerB` is in package `b`, and the three test classes are under `src/test/java`.
+
+Open the IntelliJ terminal with **Alt+F12**. It opens in the project folder. Run the tests:
 
 ```powershell
 mvn test
 ```
 
-The first run downloads dependencies and takes a minute. The end of the output should show:
+The end of the output should show:
 
 ```text
 Tests run: 32, Failures: 0, Errors: 0, Skipped: 0
@@ -616,6 +663,8 @@ BUILD SUCCESS
 ```
 
 The 16 tests in `OrderPricerContractTest` run once for each implementation. This is the most important fact about the setup: **A and B have the same behavior**, as far as the tests can tell. Any difference you find in this lab is a difference in structure. That is the distinction Module I draws between the two values of software: behavior is what the code does today, and structure is how easily it can change.
+
+Use the IntelliJ terminal for every command in the rest of the lab.
 
 Put the project under version control so that you can measure your changes in Exercise 3:
 
@@ -642,6 +691,7 @@ Rules for this exercise:
 - Do not run the code or use a debugger. Work it out by reading.
 - Set a timer for 4 minutes per implementation. Stop when it runs out, even if you are not finished.
 - Amounts are in cents. `5000` means $50.00.
+- IntelliJ may highlight or gray out parts of the code. Use whatever the editor shows you. It is part of the reading experience, and Exercise 2 comes back to it.
 
 Write your answers on paper or in a scratch file, then record the measurements in the Exercise 1 table of `ASSESSMENT.md`.
 
@@ -697,7 +747,7 @@ Two metrics are reported:
 mvn compile pmd:check
 ```
 
-`pmd:check` prints one line per method per rule, each starting with `PMD Failure`. The word "failure" only means the method is above the reporting threshold, which `cognitive-load-rules.xml` sets to 1 so that every method is listed. The build still succeeds.
+`pmd:check` prints its results in the terminal, one line per method per rule, each starting with `PMD Failure`. The word "failure" only means the method is above the reporting threshold, which `cognitive-load-rules.xml` sets to 1 so that every method is listed. The build still succeeds.
 
 Find the `CognitiveComplexity` lines. Each one names a method and gives its score. If the console output is hard to read, open `target/pmd.xml` instead.
 
@@ -796,7 +846,9 @@ Add these four tests to `OrderPricerContractTest`, directly above the `price` he
     }
 ```
 
-Compile:
+Before you compile, open `OrderPricerB` in the editor. IntelliJ has already underlined both `switch (tier)` expressions in red. Open `OrderPricerA`: nothing is underlined.
+
+Now compile with Maven to see the same result from the build:
 
 ```powershell
 mvn compile

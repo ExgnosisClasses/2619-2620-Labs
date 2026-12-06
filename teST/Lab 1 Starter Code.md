@@ -4,47 +4,56 @@
 > **Course:** Clean Code: Software Craftsmanship
 > **Module:** I. Craftsmanship Defined
 
-This file contains the complete starter project for Lab 1. It is a backup copy of the files in the **Lab Project Setup** section of the lab instructions. Use it if the starter project is missing from your machine or if you need to reset a file.
+This file contains every starter file for Lab 1. It is a backup of the files in the **Lab Project Setup** section of the lab instructions, grouped by the same setup steps. Use it if you lose your place during setup or need to reset a file.
 
 > **Note:** The test files contain the answers to the questions in Exercise 1. Paste them, but do not study them before you finish Exercise 1.
 
 ---
 
-## Create the Folders
-
-```powershell
-$root = "C:\labs\lab1\order-pricing"
-New-Item -ItemType Directory -Force -Path "$root\src\main\java\com\example\orders\a" | Out-Null
-New-Item -ItemType Directory -Force -Path "$root\src\main\java\com\example\orders\b" | Out-Null
-New-Item -ItemType Directory -Force -Path "$root\src\test\java\com\example\orders" | Out-Null
-cd $root
-```
-
 ## Project Structure
 
 ```text
-order-pricing/
-  pom.xml
-  cognitive-load-rules.xml
-  ASSESSMENT.md
-  src/main/java/com/example/orders/
-    CustomerTier.java
-    ShippingMethod.java
-    OrderLine.java
-    Order.java
-    PriceBreakdown.java
-    OrderPricer.java
-    a/OrderPricerA.java
-    b/OrderPricerB.java
-  src/test/java/com/example/orders/
-    OrderPricerContractTest.java
-    OrderPricerATest.java
-    OrderPricerBTest.java
+order-pricing/                                  project folder
+  pom.xml                                       Step 2
+  cognitive-load-rules.xml                      Step 3
+  ASSESSMENT.md                                 Step 3
+  src/main/java/
+    com/example/orders/                         Step 4: shared model
+      CustomerTier.java
+      ShippingMethod.java
+      OrderLine.java
+      Order.java
+      PriceBreakdown.java
+      OrderPricer.java
+      a/OrderPricerA.java                       Step 5
+      b/OrderPricerB.java                       Step 5
+  src/test/java/
+    com/example/orders/                         Step 6: tests
+      OrderPricerContractTest.java
+      OrderPricerATest.java
+      OrderPricerBTest.java
 ```
+
+## Step 1 -- Create a Maven project
+
+In IntelliJ IDEA, choose **File > New > Project**, select the **Java** generator, and use these settings:
+
+| Field | Value |
+|---|---|
+| Name | `order-pricing` |
+| Location | `C:\labs\lab1` |
+| Create Git repository | Unchecked |
+| Build system | Maven |
+| JDK | 25 |
+| Add sample code | Unchecked |
+| GroupId | `com.example` |
+| ArtifactId | `order-pricing` |
 
 ---
 
-## Files
+## Step 2 -- The POM
+
+Replace the generated `pom.xml` with this file, then press **Ctrl+Shift+O** to load the Maven changes.
 
 ### `pom.xml`
 
@@ -115,6 +124,10 @@ order-pricing/
     </build>
 </project>
 ```
+
+---
+
+## Step 3 -- Files at the project root
 
 ### `cognitive-load-rules.xml`
 
@@ -190,6 +203,12 @@ Technical debt quadrant for A, and why:
 Which implementation would you rather maintain, and what is your main evidence?
 ```
 
+---
+
+## Step 4 -- Shared model
+
+Package `com.example.orders` under `src/main/java`.
+
 ### `src/main/java/com/example/orders/CustomerTier.java`
 
 ```java
@@ -249,6 +268,12 @@ public interface OrderPricer {
     PriceBreakdown price(Order order);
 }
 ```
+
+---
+
+## Step 5 -- The two implementations
+
+Packages `com.example.orders.a` and `com.example.orders.b` under `src/main/java`.
 
 ### `src/main/java/com/example/orders/a/OrderPricerA.java`
 
@@ -392,6 +417,12 @@ public class OrderPricerB implements OrderPricer {
     }
 }
 ```
+
+---
+
+## Step 6 -- Tests
+
+Package `com.example.orders` under `src/test/java`.
 
 ### `src/test/java/com/example/orders/OrderPricerContractTest.java`
 
@@ -554,7 +585,9 @@ class OrderPricerBTest extends OrderPricerContractTest {
 
 ---
 
-## Check the Build
+## Step 7 -- Check the build
+
+In the IntelliJ terminal (**Alt+F12**):
 
 ```powershell
 mvn test
@@ -565,4 +598,12 @@ Expected:
 ```text
 Tests run: 32, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
+```
+
+Then create the repository:
+
+```powershell
+git init
+git add -A
+git commit -m "Starter project"
 ```
